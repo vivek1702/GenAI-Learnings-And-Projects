@@ -7,7 +7,7 @@ import {
   type WorkspaceRecord,
 } from "../repository/workspace.repository.js";
 import { NotFoundError } from "../types/app-error.js";
-import {
+import type {
   CreateWorkspaceInput,
   UpdateWorkspaceInput,
 } from "../validators/workspace.validator.js";
@@ -49,13 +49,11 @@ export async function deleteWorkspaceForUser(
   workspaceId: string,
   userId: string,
 ) {
-  await getWorkspaceByIdForUser(workspaceId, userId);
-
-  //   try {
-  //     await deleteWorkspaceVectors(workspaceId);
-  //   } catch (error) {
-  //     console.error("Failed to delete Pinecone namespace:", error);
-  //   }
-
-  await deleteWorkspaceRecord(workspaceId);
+  // await getWorkspaceByIdForUser(workspaceId, userId);
+  // try {
+  //   await deleteWorkspaceVectors(workspaceId);
+  // } catch (error) {
+  //   console.error("Failed to delete Pinecone namespace:", error);
+  // }
+  // await deleteWorkspaceRecord(workspaceId);
 }

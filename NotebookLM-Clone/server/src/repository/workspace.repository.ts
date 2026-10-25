@@ -49,7 +49,12 @@ export function createWorkspaceRecord(
   return prisma.workspace.create({
     data: {
       userId,
-      ...data,
+      title: data.title,
+      ...(data.description !== undefined && { description: data.description }),
+      ...(data.icon !== undefined && { icon: data.icon }),
+      ...(data.defaultModel !== undefined && {
+        defaultModel: data.defaultModel,
+      }),
     },
     select: workspaceSelect,
   });
@@ -61,7 +66,14 @@ export function updateWorkspaceRecord(
 ) {
   return prisma.workspace.update({
     where: { id: workspaceId },
-    data,
+    data: {
+      ...(data.title !== undefined && { title: data.title }),
+      ...(data.description !== undefined && { description: data.description }),
+      ...(data.icon !== undefined && { icon: data.icon }),
+      ...(data.defaultModel !== undefined && {
+        defaultModel: data.defaultModel,
+      }),
+    },
     select: workspaceSelect,
   });
 }

@@ -1,12 +1,39 @@
-import { findSourcesByWorkspaceId } from "../repository/source.repository.js";
+import { uploadPdfToCloudinary } from "../lib/cloudinary.js";
+import { scrapeWebsite } from "../lib/firecrawl.js";
+import { extractPdfFromBuffer } from "../lib/pdf.js";
+import { enqueueSourceProcessing } from "../lib/source-events.js";
+import { fetchYoutubeTranscript } from "../lib/youtube.js";
+import {
+  createSourceRecord,
+  deleteSourceRecord,
+  findSourceByIdAndWorkspaceId,
+  findSourcesByWorkspaceId,
+  type SourceRecord,
+} from "../repository/source.repository.js";
+import { NotFoundError } from "../types/app-error.js";
 import type {
   CreateSourceInput,
+  ImportWebsiteInput,
+  ImportYoutubeInput,
   ListSourcesQuery,
 } from "../validators/source.validator.js";
 import { getWorkspaceByIdForUser } from "./workspace.services.js";
 
 async function assertWorkspaceAccess(workspaceId: string, userId: string) {
   await getWorkspaceByIdForUser(workspaceId, userId);
+}
+
+async function createAndProcessSource(
+  data: Parameters<typeof createSourceRecord>[0],
+) {
+  const source = await createSourceRecord(data);
+
+  await enqueueSourceProcessing({
+    sourceId: source.id,
+    workspaceId: source.workspaceId,
+  });
+
+  return source;
 }
 
 export async function listSourcesForWorkspace(
@@ -16,6 +43,43 @@ export async function listSourcesForWorkspace(
 ) {
   await assertWorkspaceAccess(workspaceId, userId);
   return findSourcesByWorkspaceId(workspaceId, filters);
+}
+
+export async function getSourceForWorkspace(
+  workspaceId: string,
+  sourceId: string,
+  userId: string,
+): Promise<SourceRecord> {
+  await assertWorkspaceAccess(workspaceId, userId);
+
+  const source = await findSourceByIdAndWorkspaceId(sourceId, workspaceId);
+
+  if (!source) {
+    throw new NotFoundError("Source not found");
+  }
+
+  return source;
+}
+
+export async function deleteSourceForWorkspace(
+  workspaceId: string,
+  sourceId: string,
+  userId: string,
+) {
+  await getSourceForWorkspace(workspaceId, sourceId, userId);
+  await deleteSourceRecord(sourceId);
+}
+
+export async function bulkDeleteSourceForWorkspace(
+  workspaceId: string,
+  userId: string,
+  sourceIds: string[],
+) {
+  await assertWorkspaceAccess(workspaceId, userId);
+
+  for (const sourceId of sourceIds) {
+    await deleteSourceForWorkspace(workspaceId, sourceId, userId);
+  }
 }
 
 export async function createTextOrMarkdownSource(
@@ -32,4 +96,86 @@ export async function createTextOrMarkdownSource(
   //     content: input.content,
   //     status: "PENDING"
   // })
+}
+
+export async function importWebsiteSource(
+  workspaceId: string,
+  userId: string,
+  input: ImportWebsiteInput,
+) {
+  await getWorkspaceByIdForUser(workspaceId, userId);
+
+  const scraped = await scrapeWebsite(input.url);
+
+  return createAndProcessSource({
+    workspaceId,
+    type: "WEBSITE",
+    title: input.title || scraped.title || input.url,
+    content: scraped.markdown,
+    url: scraped.sourceUrl,
+    status: "PENDING",
+    metadata: {
+      importedForm: scraped.sourceUrl,
+    },
+  });
+}
+
+export async function uploadPdfSource(
+  workspaceId: string,
+  userId: string,
+  file: Express.Multer.File,
+  title?: string,
+) {
+  await getWorkspaceByIdForUser(workspaceId, userId);
+
+  const upload = await uploadPdfToCloudinary(file.buffer, file.originalname);
+
+  let content: string | null = null;
+  let pageCount: number | undefined;
+
+  try {
+    const extracted = await extractPdfFromBuffer(file.buffer);
+    content = extracted.text;
+    pageCount = extracted.pageCount;
+  } catch {
+    //ingest will retry extraction from cloudinary if upload-time parse fails
+  }
+
+  return createAndProcessSource({
+    workspaceId,
+    type: "PDF",
+    title: title?.trim() || file.originalname.replace(/\.pdf$/i, ""),
+    content,
+    status: "PENDING",
+    metadata: {
+      fileUrl: upload.secureUrl,
+      fileName: upload.originalFilename,
+      fileSize: upload.bytes,
+      publicId: upload.publicId,
+      resourceType: upload.resourceType,
+      pageCount,
+    },
+  });
+}
+
+export async function importYoutubeSource(
+  workspaceId: string,
+  userId: string,
+  input: ImportYoutubeInput,
+) {
+  await getWorkspaceByIdForUser(workspaceId, userId);
+
+  const transcript = await fetchYoutubeTranscript(input.url);
+
+  return createAndProcessSource({
+    workspaceId,
+    type: "YOUTUBE",
+    title: input.title || `YouTube: ${transcript.videoId}`,
+    content: transcript.content,
+    url: input.url,
+    status: "PENDING",
+    metadata: {
+      videoId: transcript.videoId,
+    },
+  });
 }
