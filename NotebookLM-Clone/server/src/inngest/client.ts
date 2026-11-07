@@ -13,3 +13,6 @@ export type SourceCreatedEvent = {
 };
 
 export type InngestEvents = SourceCreatedEvent;
+
+//command to run inngest
+//npx inngest-cli@latest dev -u http://localhost:3000/api/ingest
