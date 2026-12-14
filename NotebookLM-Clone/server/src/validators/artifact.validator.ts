@@ -3,8 +3,6 @@ import { workspaceIdParamSchema } from "./workspace.validator.js";
 
 export const artifactTypes = [
   "SUMMARY",
-  "TAKEAWAYS",
-  "FLASHCARDS",
   "QUIZ",
   "MINDMAP",
   "REPORT",

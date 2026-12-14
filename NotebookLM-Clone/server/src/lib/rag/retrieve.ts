@@ -17,22 +17,42 @@ export async function retrieveWorkspaceContext(
   workspaceId: string,
   query: string,
 ): Promise<RetrievedChunk[]> {
+  console.log("\n========== RAG DEBUG START ==========");
+  console.log("Workspace ID:", workspaceId);
+  console.log("User query:", query);
+  console.log("RAG_TOP_K:", RAG_TOP_K);
+  console.log("RAG_MIN_SCORE:", RAG_MIN_SCORE);
+
   const [embedding] = await embedTexts([query]);
+
+  console.log("Embedding dimensions:", embedding.length);
+
   const matches = await queryWorkspaceVectors(
     workspaceId,
     embedding,
     RAG_TOP_K,
   );
 
+  console.log("Total Pinecone matches:", matches.length);
+
   const chunks: RetrievedChunk[] = [];
 
   for (const match of matches) {
     const score = match.score ?? 0;
+
+    console.log("\n--- Pinecone Match ---");
+    console.log("Match ID:", match.id);
+    console.log("Similarity score:", score);
+    console.log("Metadata keys:", Object.keys(match.metadata ?? {}));
+    console.log("Source title:", match.metadata?.sourceTitle);
+
     if (score < RAG_MIN_SCORE) {
+      console.log("REJECTED: Similarity score below threshold");
       continue;
     }
 
     const metadata = match.metadata as Record<string, unknown> | undefined;
+
     if (
       !metadata ||
       typeof metadata.sourceId !== "string" ||
@@ -41,6 +61,7 @@ export async function retrieveWorkspaceContext(
       typeof metadata.chunkId !== "string" ||
       typeof metadata.text !== "string"
     ) {
+      console.log("REJECTED: Missing or invalid metadata");
       continue;
     }
 
@@ -54,7 +75,12 @@ export async function retrieveWorkspaceContext(
       text: metadata.text,
       score,
     });
+
+    console.log("ACCEPTED: Chunk added to RAG context");
   }
+
+  console.log("\nTotal accepted chunks:", chunks.length);
+  console.log("========== RAG DEBUG END ==========\n");
 
   return chunks;
 }
@@ -68,7 +94,7 @@ export function buildChatSystemPrompt(input: {
   webSearchEnabled?: boolean;
 }) {
   const sections: string[] = [
-    "You are Chaibook, an assistant that helps users learn from their workspace sources.",
+    "You are Saar Drishti, an AI-powered research and learning assistant that helps users understand, explore, and gain insights from their workspace sources.",
   ];
 
   if (input.webSearchEnabled) {
@@ -97,12 +123,15 @@ export function buildChatSystemPrompt(input: {
 
   if (input.chunks.length === 0) {
     sections.push(
-      "This workspace has no indexed source content yet, or nothing relevant was retrieved.",
+      "No sufficiently relevant source context was retrieved for the current question.",
+      "Do not assume that the workspace has no uploaded documents.",
+      "Do not claim that a document upload failed.",
       input.webSearchEnabled
-        ? "Use web search when needed, or answer from general knowledge."
-        : "Answer helpfully from general knowledge and suggest adding or processing sources when appropriate.",
+        ? "Use web search when appropriate and clearly distinguish web information from workspace sources."
+        : "You may answer from general knowledge, but clearly state that the answer is not based on the uploaded sources.",
       "Do not invent citations.",
     );
+
     return sections.join("\n");
   }
 

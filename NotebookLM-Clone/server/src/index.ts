@@ -13,12 +13,13 @@ dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT;
-const clientUrl = process.env.CLIENT_URL ?? "http://localhost:3001";
+const clientUrl = process.env.CLIENT_URL || "http://localhost:3000";
 
 app.use(
   cors({
     origin: clientUrl,
     credentials: true,
+    exposedHeaders: ["X-Conversation-Id"],
   }),
 );
 
@@ -43,3 +44,5 @@ app.use(errorHandler);
 app.listen(PORT, () => {
   console.log("Server is  running on port 8081");
 });
+
+

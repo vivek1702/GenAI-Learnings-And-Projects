@@ -56,49 +56,69 @@ export function getSignedCloudinaryDownloadUrl(
  *
  */
 
+
 export async function uploadPdfToCloudinary(
   buffer: Buffer,
   filename: string,
 ): Promise<CloudinaryUploadResult> {
-  if (!cloudName) {
-    throw new ValidationError("Cloudinary is not configured on the server");
+  if (!cloudName || !apiKey || !apiSecret) {
+    throw new ValidationError(
+      "Cloudinary credentials are missing in server/.env",
+    );
   }
 
-  const form = new FormData();
-  form.append(
-    "file",
-    new Blob([new Uint8Array(buffer)], { type: "application/pdf" }),
-    filename,
-  );
+  cloudinary.config({
+    cloud_name: cloudName,
+    api_key: apiKey,
+    api_secret: apiSecret,
+    secure: true,
+  });
 
-  form.append("upload_preset", uploadPreset);
-  form.append("folder", "notebookLM/pdf");
+  try {
+    const result = await new Promise<
+      Awaited<ReturnType<typeof cloudinary.uploader.upload>>
+    >((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          resource_type: "raw",
+          folder: "notebookLM/pdf",
+          use_filename: true,
+          unique_filename: true,
+          filename_override: filename,
+        },
+        (error, result) => {
+          if (error) {
+            reject(error);
+            return;
+          }
 
-  const response = await fetch(
-    `https://api.cloudinary.com/v1_1/${cloudName}/raw/upload`,
-    { method: "POST", body: form },
-  );
+          if (!result) {
+            reject(new Error("Cloudinary returned no upload result"));
+            return;
+          }
 
-  const result = (await response.json()) as CloudinaryUploadResponse;
-
-  if (!response.ok) {
-    const message =
-      result.error?.message ?? `Cloudinary upload failed (${response.status})`;
-
-    if (response.status === 403) {
-      throw new ValidationError(
-        "Cloudinary rejected the upload. check CLOUDINARY_UPLOAD_PRESET in server/.env matches and assigned preset",
+          resolve(result);
+        },
       );
-    }
 
-    throw new ValidationError(message);
+      stream.end(buffer);
+    });
+
+    return {
+      secureUrl: result.secure_url,
+      publicId: result.public_id,
+      bytes: result.bytes,
+      originalFilename: filename,
+      resourceType: result.resource_type === "image" ? "image" : "raw",
+    };
+  } catch (error) {
+    console.error("Cloudinary PDF upload failed:", error);
+
+    throw new ValidationError(
+      error instanceof Error
+        ? error.message
+        : "Failed to upload PDF to Cloudinary",
+    );
   }
-
-  return {
-    secureUrl: result.secure_url,
-    publicId: result.public_id,
-    bytes: result.bytes,
-    originalFilename: filename,
-    resourceType: result.resource_type === "image" ? "image" : "raw",
-  };
 }
+
